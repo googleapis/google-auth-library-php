@@ -98,7 +98,7 @@ class FetchAuthTokenCache implements
      */
     public function getCacheKey()
     {
-        return $this->getFullCacheKey($this->fetcher->getCacheKey());
+        return $this->getFullCacheKey($this->getTokenCacheKey());
     }
 
     /**
@@ -286,10 +286,7 @@ class FetchAuthTokenCache implements
         //
         // TODO: correct caching; enable the cache to be cleared.
 
-        // if $authUri is set, use it as the cache key
-        $cacheKey = $authUri
-            ? $this->getFullCacheKey($authUri)
-            : $this->fetcher->getCacheKey();
+        $cacheKey = $this->getTokenCacheKey($authUri);
 
         $cached = $this->getCachedValue($cacheKey);
         if (is_array($cached)) {
@@ -316,13 +313,43 @@ class FetchAuthTokenCache implements
     {
         if (isset($authToken['access_token']) ||
             isset($authToken['id_token'])) {
-            // if $authUri is set, use it as the cache key
-            $cacheKey = $authUri
-                ? $this->getFullCacheKey($authUri)
-                : $this->fetcher->getCacheKey();
+            $cacheKey = $this->getTokenCacheKey($authUri);
 
             $this->setCachedValue($cacheKey, $authToken);
         }
+    }
+
+    /**
+     * Builds the unhashed cache key combining fetcher identity, optional
+     * auth URI, and non-default universe domain.
+     *
+     * @param string|null $authUri
+     * @return string|null
+     */
+    private function getTokenCacheKey(?string $authUri = null): ?string
+    {
+        $fetcherKey = $this->fetcher->getCacheKey();
+        if (is_null($fetcherKey)) {
+            return null;
+        }
+
+        $parts = [$fetcherKey];
+        if ($authUri) {
+            $parts[] = $authUri;
+        }
+
+        if ($this->fetcher instanceof GetUniverseDomainInterface
+            && !$this->fetcher instanceof Credentials\GCECredentials
+        ) {
+            $universeDomain = $this->fetcher->getUniverseDomain();
+            // Omit the default universe domain to preserve existing cache keys
+            // and avoid unnecessary cache misses on upgrade.
+            if ($universeDomain !== '' && $universeDomain !== GetUniverseDomainInterface::DEFAULT_UNIVERSE_DOMAIN) {
+                $parts[] = $universeDomain;
+            }
+        }
+
+        return implode('.', $parts);
     }
 
     private function getCachedUniverseDomain(GetUniverseDomainInterface $fetcher): string

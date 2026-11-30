@@ -802,4 +802,99 @@ class FetchAuthTokenCacheTest extends BaseTest
         $this->assertEquals(0, $retVar);
         $this->assertEquals('example-universe.domain', implode('', $output));
     }
+
+    public function testUpdateMetadataSeparatesCacheKeysByFetcherIdentity()
+    {
+        $privateKey = file_get_contents(__DIR__ . '/fixtures/fixtures1/private.pem');
+        $baseJson = [
+            'private_key' => $privateKey,
+            'private_key_id' => 'key123',
+            'client_id' => 'client123',
+            'type' => 'service_account',
+            'project_id' => 'example_project',
+        ];
+
+        $fetcherA = new ServiceAccountCredentials(null, $baseJson + ['client_email' => 'sa-a@example.com']);
+        $fetcherB = new ServiceAccountCredentials(null, $baseJson + ['client_email' => 'sa-b@example.com']);
+        $sharedCache = new MemoryCacheItemPool();
+
+        $cachedA = new FetchAuthTokenCache($fetcherA, null, $sharedCache);
+        $cachedB = new FetchAuthTokenCache($fetcherB, null, $sharedCache);
+
+        $metaA = $cachedA->updateMetadata([], 'https://service.example.com/');
+        $metaB = $cachedB->updateMetadata([], 'https://service.example.com/');
+
+        $this->assertNotSame(
+            $metaA[CredentialsLoader::AUTH_METADATA_KEY],
+            $metaB[CredentialsLoader::AUTH_METADATA_KEY]
+        );
+    }
+
+    public function testUpdateMetadataSeparatesCacheKeysByUniverseDomain()
+    {
+        $privateKey = file_get_contents(__DIR__ . '/fixtures/fixtures1/private.pem');
+        $baseJson = [
+            'private_key' => $privateKey,
+            'private_key_id' => 'key123',
+            'client_email' => 'sa@example.com',
+            'client_id' => 'client123',
+            'type' => 'service_account',
+            'project_id' => 'example_project',
+        ];
+
+        $fetcherDefault = new ServiceAccountCredentials(null, $baseJson);
+        $fetcherCustom = new ServiceAccountCredentials(null, $baseJson + ['universe_domain' => 'example.com']);
+        $sharedCache = new MemoryCacheItemPool();
+
+        $cachedDefault = new FetchAuthTokenCache($fetcherDefault, null, $sharedCache);
+
+        // Pre-populate the default-universe entry in the shared cache, then verify
+        // the custom-universe fetcher does not hit it for the same authUri.
+        $cachedDefault->updateMetadata([], 'https://service.googleapis.com/');
+
+        $mockCustomFetcher = $this->prophesize(FetchAuthTokenInterface::class);
+        $mockCustomFetcher->willImplement('Google\Auth\UpdateMetadataInterface');
+        $mockCustomFetcher->willImplement(GetUniverseDomainInterface::class);
+        $mockCustomFetcher->getCacheKey()->willReturn($fetcherCustom->getCacheKey());
+        $mockCustomFetcher->getUniverseDomain()->willReturn('example.com');
+        $mockCustomFetcher->getLastReceivedToken()->willReturn(['access_token' => 'custom-universe-token']);
+        $mockCustomFetcher->updateMetadata([], 'https://service.googleapis.com/', null)
+            ->shouldBeCalledOnce()
+            ->willReturn([CredentialsLoader::AUTH_METADATA_KEY => ['Bearer custom-universe-token']]);
+
+        $cachedCustomMock = new FetchAuthTokenCache($mockCustomFetcher->reveal(), null, $sharedCache);
+        $metaCustom = $cachedCustomMock->updateMetadata([], 'https://service.googleapis.com/');
+
+        $this->assertSame(
+            ['Bearer custom-universe-token'],
+            $metaCustom[CredentialsLoader::AUTH_METADATA_KEY]
+        );
+    }
+
+    public function testFetchAuthTokenSeparatesCacheKeysByUniverseDomain()
+    {
+        $sharedCache = new MemoryCacheItemPool();
+
+        $fetcherDefault = $this->prophesize(FetchAuthTokenInterface::class);
+        $fetcherDefault->willImplement(GetUniverseDomainInterface::class);
+        $fetcherDefault->getCacheKey()->willReturn('same-key');
+        $fetcherDefault->getUniverseDomain()->willReturn(GetUniverseDomainInterface::DEFAULT_UNIVERSE_DOMAIN);
+        $fetcherDefault->fetchAuthToken(null)
+            ->shouldBeCalledOnce()
+            ->willReturn(['access_token' => 'default-token']);
+
+        $fetcherCustom = $this->prophesize(FetchAuthTokenInterface::class);
+        $fetcherCustom->willImplement(GetUniverseDomainInterface::class);
+        $fetcherCustom->getCacheKey()->willReturn('same-key');
+        $fetcherCustom->getUniverseDomain()->willReturn('example.com');
+        $fetcherCustom->fetchAuthToken(null)
+            ->shouldBeCalledOnce()
+            ->willReturn(['access_token' => 'custom-token']);
+
+        $cachedDefault = new FetchAuthTokenCache($fetcherDefault->reveal(), null, $sharedCache);
+        $cachedCustom = new FetchAuthTokenCache($fetcherCustom->reveal(), null, $sharedCache);
+
+        $this->assertSame(['access_token' => 'default-token'], $cachedDefault->fetchAuthToken());
+        $this->assertSame(['access_token' => 'custom-token'], $cachedCustom->fetchAuthToken());
+    }
 }
