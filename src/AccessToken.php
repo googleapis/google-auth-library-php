@@ -83,13 +83,15 @@ class AccessToken
     /**
      * Verifies an id token and returns the authenticated apiLoginTicket.
      * Throws an exception if the id token is not valid.
-     * The audience parameter can be used to control which id tokens are
-     * accepted.  By default, the id token must have been issued to this OAuth2 client.
+     * The `audience` option should be set to the expected recipient (for
+     * example, your OAuth2 client ID or target endpoint URL) to verify the
+     * token's `aud` claim. When omitted, audience validation is skipped.
      *
      * @param string $token The JSON Web Token to be verified.
      * @param array<mixed> $options [optional] {
      *     Configuration options.
-     *     @type string $audience The indended recipient of the token.
+     *     @type string $audience The intended recipient of the token. When
+     *        omitted, the `aud` claim is not verified.
      *     @type string $issuer The intended issuer of the token.
      *     @type string $cacheKey The cache key of the cached certs. Defaults to
      *        the sha1 of $certsLocation if provided, otherwise is set to

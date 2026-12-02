@@ -275,7 +275,9 @@ the `Google\Auth\AccessToken` class to verify the ID token:
 use Google\Auth\AccessToken;
 
 $auth = new AccessToken();
-$auth->verify($idToken);
+$auth->verify($idToken, [
+  'audience' => 'YOUR_CLIENT_ID',
+]);
 ```
 
 If your app is running behind [Google Identity-Aware Proxy][iap-id-tokens]
@@ -288,7 +290,8 @@ use Google\Auth\AccessToken;
 
 $auth = new AccessToken();
 $auth->verify($idToken, [
-  'certsLocation' => AccessToken::IAP_CERT_URL
+  'certsLocation' => AccessToken::IAP_CERT_URL,
+  'audience' => '/projects/PROJECT_NUMBER/global/backendServices/SERVICE_ID',
 ]);
 ```
 
