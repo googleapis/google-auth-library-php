@@ -517,6 +517,23 @@ class ServiceAccountJwtAccessCredentialsTest extends TestCase
         $this->assertEquals('test_quota_project', $sa->getQuotaProject());
     }
 
+    public function testGetUniverseDomainDefaultsToDefaultUniverse()
+    {
+        $testJson = $this->createTestJson();
+        $sa = new ServiceAccountJwtAccessCredentials($testJson);
+        $this->assertEquals(
+            CredentialsLoader::DEFAULT_UNIVERSE_DOMAIN,
+            $sa->getUniverseDomain()
+        );
+    }
+
+    public function testGetUniverseDomainFromJsonKey()
+    {
+        $testJson = $this->createTestJson() + ['universe_domain' => 'abc.xyz'];
+        $sa = new ServiceAccountJwtAccessCredentials($testJson);
+        $this->assertEquals('abc.xyz', $sa->getUniverseDomain());
+    }
+
     public function testUpdateMetadataWithUniverseDomainAlwaysUsesJwtAccess()
     {
         $testJson = $this->createTestJson() + ['universe_domain' => 'abc.xyz'];
