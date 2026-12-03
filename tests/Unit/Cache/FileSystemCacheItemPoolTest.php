@@ -90,6 +90,17 @@ class FileSystemCacheItemPoolTest extends TestCase
         $this->assertEquals('legacyValue', $retrievedItem->get());
     }
 
+    public function testGetItemEmptyFileReturnsMiss()
+    {
+        $key = 'EmptyItem';
+        file_put_contents($this->cachePath . '/' . $key, '');
+
+        $retrievedItem = $this->pool->getItem($key);
+
+        $this->assertFalse($retrievedItem->isHit());
+        $this->assertNull($retrievedItem->get());
+    }
+
     public function testHasItem()
     {
         $item = $this->getNewItem();

@@ -62,11 +62,19 @@ class RaceConditionTest extends TestCase
                     $this->fail('Could not fork');
                 }
 
-                // Always create a new pool instance inside the loop (matches original)
-                $pool = $this->createCacheItemPool($cacheClass, $i);
-                $item = $pool->getItem('foo');
-                $item->set('bar');
-                $this->assertTrue($pool->save($item));
+                try {
+                    // Always create a new pool instance inside the loop (matches original)
+                    $pool = $this->createCacheItemPool($cacheClass, $i);
+                    $item = $pool->getItem('foo');
+                    $item->set('bar');
+                    $this->assertTrue($pool->save($item));
+                } catch (\Throwable $e) {
+                    if ($pid === 0) {
+                        fwrite(STDERR, $e->getMessage() . "\n");
+                        exit(1);
+                    }
+                    throw $e;
+                }
 
                 if ($pid) {
                     // parent

@@ -72,7 +72,7 @@ class FileSystemCacheItemPool implements CacheItemPoolInterface
 
         $serializedItem = file_get_contents($itemPath);
 
-        if ($serializedItem === false) {
+        if ($serializedItem === false || $serializedItem === '') {
             return new TypedItem($key);
         }
 
