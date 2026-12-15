@@ -19,6 +19,7 @@ namespace Google\Auth\HttpHandler;
 use Google\Auth\Logging\LoggingTrait;
 use Google\Auth\Logging\RpcLogEvent;
 use GuzzleHttp\ClientInterface;
+use GuzzleHttp\Exception\BadResponseException;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Log\LoggerInterface;
@@ -53,12 +54,20 @@ class Guzzle6HttpHandler
     /**
      * Accepts a PSR-7 request and an array of options and returns a PSR-7 response.
      *
+     * Automatic HTTP redirects are disabled by default (`allow_redirects => false`),
+     * and unexpected 3xx redirect responses throw a `BadResponseException` (304 Not Modified
+     * and 308 Resume Incomplete responses on `PUT` requests with a `Content-Range` header
+     * are preserved). Pass `'allow_redirects' => true` (or a Guzzle redirect options array)
+     * in `$options` to enable redirects for a request.
+     *
      * @param RequestInterface $request
      * @param array<mixed> $options
      * @return ResponseInterface
+     * @throws BadResponseException
      */
     public function __invoke(RequestInterface $request, array $options = [])
     {
+        $options += ['allow_redirects' => false];
         $requestEvent = null;
 
         if ($this->logger) {
@@ -66,6 +75,7 @@ class Guzzle6HttpHandler
         }
 
         $response = $this->client->send($request, $options);
+        $this->checkRedirectResponse($request, $response, $options);
 
         if ($this->logger) {
             $this->responseLog($response, $requestEvent);
@@ -75,7 +85,13 @@ class Guzzle6HttpHandler
     }
 
     /**
-     * Accepts a PSR-7 request and an array of options and returns a PromiseInterface
+     * Accepts a PSR-7 request and an array of options and returns a PromiseInterface.
+     *
+     * Automatic HTTP redirects are disabled by default (`allow_redirects => false`),
+     * and unexpected 3xx redirect responses reject the promise with a `BadResponseException`
+     * (304 Not Modified and 308 Resume Incomplete responses on `PUT` requests with a
+     * `Content-Range` header are preserved). Pass `'allow_redirects' => true` (or a Guzzle
+     * redirect options array) in `$options` to enable redirects for a request.
      *
      * @param RequestInterface $request
      * @param array<mixed> $options
@@ -84,6 +100,7 @@ class Guzzle6HttpHandler
      */
     public function async(RequestInterface $request, array $options = [])
     {
+        $options += ['allow_redirects' => false];
         $requestEvent = null;
 
         if ($this->logger) {
@@ -92,14 +109,48 @@ class Guzzle6HttpHandler
 
         $promise = $this->client->sendAsync($request, $options);
 
-        if ($this->logger) {
-            $promise->then(function (ResponseInterface $response) use ($requestEvent) {
+        return $promise->then(function (ResponseInterface $response) use ($request, $options, $requestEvent) {
+            $this->checkRedirectResponse($request, $response, $options);
+            if ($this->logger && $requestEvent !== null) {
                 $this->responseLog($response, $requestEvent);
-                return $response;
-            });
+            }
+            return $response;
+        });
+    }
+
+    /**
+     * Reject unexpected HTTP 3xx redirect responses when automatic redirects are disabled.
+     *
+     * Preserves 304 Not Modified and 308 Resume Incomplete responses on Content-Range requests.
+     *
+     * @param RequestInterface $request
+     * @param ResponseInterface $response
+     * @param array<mixed> $options
+     * @throws BadResponseException
+     */
+    private function checkRedirectResponse(
+        RequestInterface $request,
+        ResponseInterface $response,
+        array $options
+    ): void {
+        $allowRedirects = $options['allow_redirects'] ?? false;
+        $redirectsDisabled = empty($allowRedirects) || ($allowRedirects['max'] ?? null) === 0;
+        if (!$redirectsDisabled || ($options['http_errors'] ?? true) === false) {
+            return;
         }
 
-        return $promise;
+        $status = $response->getStatusCode();
+        $isResumableUploadChunk = strtoupper($request->getMethod()) === 'PUT'
+            && $request->hasHeader('Content-Range');
+        if (in_array($status, [301, 302, 303, 307], true)
+            || ($status === 308 && !$isResumableUploadChunk)
+        ) {
+            throw new BadResponseException(
+                sprintf('Unexpected redirect response (HTTP %d); automatic redirects are disabled.', $status),
+                $request,
+                $response
+            );
+        }
     }
 
     /**

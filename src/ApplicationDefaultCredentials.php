@@ -176,7 +176,7 @@ class ApplicationDefaultCredentials
 
         if (!$httpHandler) {
             if (!($client = HttpClientCache::getHttpClient())) {
-                $client = new Client();
+                $client = new Client(['allow_redirects' => false]);
                 HttpClientCache::setHttpClient($client);
             }
 
@@ -309,7 +309,7 @@ class ApplicationDefaultCredentials
 
         if (!$httpHandler) {
             if (!($client = HttpClientCache::getHttpClient())) {
-                $client = new Client();
+                $client = new Client(['allow_redirects' => false]);
                 HttpClientCache::setHttpClient($client);
             }
 

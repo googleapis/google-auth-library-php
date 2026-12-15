@@ -298,6 +298,25 @@ $auth->verify($idToken, [
 [google-id-tokens]: https://developers.google.com/identity/sign-in/web/backend-auth
 [iap-id-tokens]: https://cloud.google.com/iap/docs/signed-headers-howto
 
+## HTTP Redirects
+
+HTTP handlers built via `HttpHandlerFactory::build()` and clients returned by
+`CredentialsLoader::makeHttpClient()` disable automatic HTTP redirects by default
+(`allow_redirects => false`). When an unexpected `3xx` redirect response is returned, the default
+HTTP handler throws a `GuzzleHttp\Exception\BadResponseException` instead of following it
+(`304 Not Modified` responses and `308 Resume Incomplete` responses on `PUT` requests with a
+`Content-Range` header are preserved).
+
+To opt into following redirects for a specific request, pass `allow_redirects` in the request
+options:
+
+```php
+use Google\Auth\HttpHandler\HttpHandlerFactory;
+
+$httpHandler = HttpHandlerFactory::build();
+$response = $httpHandler($request, ['allow_redirects' => true]);
+```
+
 ## Caching
 Caching is enabled by passing a PSR-6 `CacheItemPoolInterface`
 instance to the constructor when instantiating the credentials.

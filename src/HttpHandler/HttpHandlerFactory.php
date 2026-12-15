@@ -29,6 +29,11 @@ class HttpHandlerFactory
     /**
      * Builds out a default http handler for the installed version of guzzle.
      *
+     * The returned handler disables automatic HTTP redirects by default
+     * (`allow_redirects => false`) and throws a `BadResponseException` on
+     * unexpected 3xx redirect responses unless overridden per request via
+     * `$options['allow_redirects']`.
+     *
      * @param ClientInterface|null $client
      * @param null|false|LoggerInterface $logger
      * @return Guzzle6HttpHandler|Guzzle7HttpHandler
@@ -39,7 +44,7 @@ class HttpHandlerFactory
         null|false|LoggerInterface $logger = null,
     ) {
         if (is_null($client)) {
-            $config = [];
+            $config = ['allow_redirects' => false];
             if (class_exists(BodySummarizer::class)) {
                 // double the # of characters before truncation by default
                 $bodySummarizer = new BodySummarizer(240);
