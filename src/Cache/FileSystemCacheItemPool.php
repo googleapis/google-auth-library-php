@@ -70,7 +70,27 @@ class FileSystemCacheItemPool implements CacheItemPoolInterface
             return new TypedItem($key);
         }
 
-        $serializedItem = file_get_contents($itemPath);
+        $handle = @fopen($itemPath, 'rb');
+        if ($handle === false) {
+            return new TypedItem($key);
+        }
+
+        $locked = false;
+        try {
+            // Blocking lock; returns false only on an OS/filesystem lock error,
+            // in which case we fall back to a PSR-6 cache miss.
+            $locked = flock($handle, LOCK_SH);
+            if (!$locked) {
+                return new TypedItem($key);
+            }
+
+            $serializedItem = stream_get_contents($handle);
+        } finally {
+            if ($locked) {
+                flock($handle, LOCK_UN);
+            }
+            fclose($handle);
+        }
 
         if ($serializedItem === false || $serializedItem === '') {
             return new TypedItem($key);
@@ -120,14 +140,36 @@ class FileSystemCacheItemPool implements CacheItemPoolInterface
         $itemPath = $this->cacheFilePath($item->getKey());
         $serializedItem = serialize($item);
 
-        $result = file_put_contents($itemPath, $serializedItem, LOCK_EX);
-
-        // 0 bytes write is considered a successful operation
-        if ($result === false) {
+        $handle = fopen($itemPath, 'cb');
+        if ($handle === false) {
             return false;
         }
 
-        return true;
+        $locked = false;
+        try {
+            // Blocking lock; returns false only on an OS/filesystem lock error,
+            // in which case we abort the write without truncating the file.
+            $locked = flock($handle, LOCK_EX);
+            if (!$locked) {
+                return false;
+            }
+
+            if (!ftruncate($handle, 0) || !rewind($handle)) {
+                return false;
+            }
+
+            $result = fwrite($handle, $serializedItem);
+            if ($result === false || $result !== strlen($serializedItem)) {
+                return false;
+            }
+
+            return fflush($handle);
+        } finally {
+            if ($locked) {
+                flock($handle, LOCK_UN);
+            }
+            fclose($handle);
+        }
     }
 
     /**
